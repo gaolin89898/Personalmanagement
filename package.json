@@ -1,0 +1,29 @@
+{
+  "name": "personalmanagement",
+  "version": "1.0.0",
+  "description": "Personal management dashboard built with Vue 3, Vite, UnoCSS and Arco Design.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite --host 127.0.0.1 --port 5180",
+    "dev:backend": "cd backend && go run .",
+    "dev:full": "pnpm dev",
+    "typecheck": "vue-tsc --noEmit",
+    "build": "vite build"
+  },
+  "author": "OpenAI Codex",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^25.6.2",
+    "@unocss/reset": "^66.6.8",
+    "@vitejs/plugin-vue": "^6.0.6",
+    "typescript": "^6.0.3",
+    "unocss": "^66.6.8",
+    "vite": "^8.0.11",
+    "vue-tsc": "^3.2.8"
+  },
+  "dependencies": {
+    "@arco-design/web-vue": "^2.58.0",
+    "vue": "^3.5.34",
+    "vue-router": "^4.6.4"
+  }
+}
