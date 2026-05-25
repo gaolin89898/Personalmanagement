@@ -1,0 +1,123 @@
+@import '@unocss/reset/tailwind.css';
+
+:root {
+  font-family:
+    Geist, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
+  color: #162031;
+  background: #eef4fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-width: 1180px;
+  background: #eef4fb;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.ant-layout,
+.ant-menu,
+.ant-card,
+.ant-modal-content,
+.ant-drawer-content,
+.ant-table {
+  font-family: inherit;
+}
+
+.ant-card {
+  border-color: #d8e5f3;
+  box-shadow: 0 8px 18px #143a660f;
+}
+
+.ant-modal-content {
+  border-radius: 24px !important;
+}
+
+.ant-btn-primary,
+.ant-btn-color-primary.ant-btn-variant-solid {
+  color: #ffffff !important;
+  background: #245fbe !important;
+  border-color: #245fbe !important;
+  box-shadow: none !important;
+}
+
+.ant-btn-primary:not(:disabled):hover,
+.ant-btn-color-primary.ant-btn-variant-solid:not(:disabled):hover {
+  color: #ffffff !important;
+  background: #1f55aa !important;
+  border-color: #1f55aa !important;
+}
+
+.ant-btn-primary:not(:disabled):active,
+.ant-btn-color-primary.ant-btn-variant-solid:not(:disabled):active {
+  color: #ffffff !important;
+  background: #194a95 !important;
+  border-color: #194a95 !important;
+}
+
+.ant-btn-default:disabled,
+.ant-btn-default.ant-btn-disabled {
+  color: #8a9aaf !important;
+  background: #eef3f8 !important;
+  border-color: #d8e5f3 !important;
+  box-shadow: none !important;
+}
+
+.table-action.ant-btn-text {
+  font-weight: 500;
+  border-radius: 6px;
+}
+
+.table-action-primary.ant-btn-text {
+  color: #245fbe;
+}
+
+.table-action-primary.ant-btn-text:not(:disabled):hover {
+  color: #1f55aa;
+  background: #e9f3ff;
+}
+
+.table-action-info.ant-btn-text {
+  color: #4f46e5;
+}
+
+.table-action-info.ant-btn-text:not(:disabled):hover {
+  color: #4338ca;
+  background: #eef2ff;
+}
+
+.table-action-success.ant-btn-text {
+  color: #17815f;
+}
+
+.table-action-success.ant-btn-text:not(:disabled):hover {
+  color: #126c4f;
+  background: #e7f7f3;
+}
+
+.table-action-warning.ant-btn-text {
+  color: #b26a00;
+}
+
+.table-action-warning.ant-btn-text:not(:disabled):hover {
+  color: #965900;
+  background: #fff4de;
+}
+
+.table-action-danger.ant-btn-text,
+.table-action-danger.ant-btn-text.ant-btn-dangerous {
+  color: #d4380d;
+}
+
+.table-action-danger.ant-btn-text:not(:disabled):hover,
+.table-action-danger.ant-btn-text.ant-btn-dangerous:not(:disabled):hover {
+  color: #ad2102;
+  background: #fff1f0;
+}
