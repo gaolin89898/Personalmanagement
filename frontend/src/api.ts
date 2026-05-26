@@ -3,9 +3,13 @@ import type {
   CreateBookmarkPayload,
   CreateDocumentPayload,
   CreateTaskPayload,
+  DailyReport,
   DashboardResponse,
   DocumentItem,
+  SaveDailyReportPayload,
+  ScheduleTaskPayload,
   TaskItem,
+  UpdateTaskPayload,
 } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -46,13 +50,23 @@ export const api = {
     request<void>(`/api/documents/${id}`, {
       method: 'DELETE',
     }),
-  tasks: (schedule?: string) =>
+  tasks: (filters?: { schedule?: string; date?: string; status?: string }) =>
     request<TaskItem[]>(
-      `/api/tasks${schedule && schedule !== '全部' ? `?schedule=${encodeURIComponent(schedule)}` : ''}`,
+      `/api/tasks${toQueryString(filters)}`,
     ),
   createTask: (payload: CreateTaskPayload) =>
     request<TaskItem>('/api/tasks', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTask: (id: number, payload: UpdateTaskPayload) =>
+    request<TaskItem>(`/api/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  scheduleTask: (id: number, payload: ScheduleTaskPayload) =>
+    request<TaskItem>(`/api/tasks/${id}/schedule`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
   toggleTask: (id: number) =>
@@ -62,6 +76,15 @@ export const api = {
   deleteTask: (id: number) =>
     request<void>(`/api/tasks/${id}`, {
       method: 'DELETE',
+    }),
+  report: (date: string) =>
+    request<DailyReport>(`/api/reports?date=${encodeURIComponent(date)}`),
+  suggestReport: (date: string) =>
+    request<DailyReport>(`/api/reports/suggest?date=${encodeURIComponent(date)}`),
+  saveReport: (payload: SaveDailyReportPayload) =>
+    request<DailyReport>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   bookmarks: (group?: string) =>
     request<BookmarkItem[]>(
@@ -80,4 +103,20 @@ export const api = {
     request<void>(`/api/bookmarks/${id}`, {
       method: 'DELETE',
     }),
+}
+
+function toQueryString(filters?: Record<string, string | undefined>) {
+  if (!filters) {
+    return ''
+  }
+
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value && value !== '全部') {
+      params.set(key, value)
+    }
+  })
+
+  const query = params.toString()
+  return query ? `?${query}` : ''
 }

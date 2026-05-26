@@ -1,6 +1,7 @@
 export type DocumentStatus = '草稿' | '整理中' | '待发布'
 export type TaskPriority = '高优先' | '中优先' | '低优先'
 export type TaskSchedule = '今天' | '明天' | '本周'
+export type TaskStatus = 'unscheduled' | 'scheduled' | 'done' | 'postponed'
 export type BookmarkFrequency = '每天' | '高频' | '每周' | '低频'
 
 export interface DocumentItem {
@@ -21,8 +22,22 @@ export interface TaskItem {
   priority: TaskPriority
   schedule: TaskSchedule
   timeBlock: string
+  date: string
+  startTime: string
+  endTime: string
+  status: TaskStatus
   reminder: boolean
   done: boolean
+}
+
+export interface DailyReport {
+  id: number
+  date: string
+  completed: string
+  blocked: string
+  tomorrowPlan: string
+  summary: string
+  updated: string
 }
 
 export interface BookmarkItem {
@@ -59,7 +74,31 @@ export interface CreateTaskPayload {
   priority: TaskPriority
   schedule: TaskSchedule
   timeBlock?: string
+  date?: string
+  startTime?: string
+  endTime?: string
+  status?: TaskStatus
   reminder: boolean
+}
+
+export interface UpdateTaskPayload extends CreateTaskPayload {
+  done?: boolean
+}
+
+export interface ScheduleTaskPayload {
+  date: string
+  startTime?: string
+  endTime?: string
+  schedule?: TaskSchedule
+  status?: TaskStatus
+}
+
+export interface SaveDailyReportPayload {
+  date: string
+  completed: string
+  blocked: string
+  tomorrowPlan: string
+  summary: string
 }
 
 export interface CreateBookmarkPayload {

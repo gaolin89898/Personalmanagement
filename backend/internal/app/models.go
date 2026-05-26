@@ -18,8 +18,22 @@ type Task struct {
 	Priority    string `json:"priority"`
 	Schedule    string `json:"schedule"`
 	TimeBlock   string `json:"timeBlock"`
+	Date        string `json:"date"`
+	StartTime   string `json:"startTime"`
+	EndTime     string `json:"endTime"`
+	Status      string `json:"status"`
 	Reminder    bool   `json:"reminder"`
 	Done        bool   `json:"done"`
+}
+
+type DailyReport struct {
+	ID           int    `json:"id"`
+	Date         string `json:"date"`
+	Completed    string `json:"completed"`
+	Blocked      string `json:"blocked"`
+	TomorrowPlan string `json:"tomorrowPlan"`
+	Summary      string `json:"summary"`
+	Updated      string `json:"updated"`
 }
 
 type Bookmark struct {
@@ -49,7 +63,33 @@ type CreateTaskRequest struct {
 	Priority    string `json:"priority"`
 	Schedule    string `json:"schedule"`
 	TimeBlock   string `json:"timeBlock"`
+	Date        string `json:"date"`
+	StartTime   string `json:"startTime"`
+	EndTime     string `json:"endTime"`
+	Status      string `json:"status"`
 	Reminder    bool   `json:"reminder"`
+}
+
+type UpdateTaskRequest struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Priority    string `json:"priority"`
+	Schedule    string `json:"schedule"`
+	TimeBlock   string `json:"timeBlock"`
+	Date        string `json:"date"`
+	StartTime   string `json:"startTime"`
+	EndTime     string `json:"endTime"`
+	Status      string `json:"status"`
+	Reminder    bool   `json:"reminder"`
+	Done        bool   `json:"done"`
+}
+
+type ScheduleTaskRequest struct {
+	Date      string `json:"date"`
+	StartTime string `json:"startTime"`
+	EndTime   string `json:"endTime"`
+	Schedule  string `json:"schedule"`
+	Status    string `json:"status"`
 }
 
 type CreateBookmarkRequest struct {
@@ -58,6 +98,14 @@ type CreateBookmarkRequest struct {
 	Description string   `json:"description"`
 	Group       string   `json:"group"`
 	Tags        []string `json:"tags"`
+}
+
+type SaveDailyReportRequest struct {
+	Date         string `json:"date"`
+	Completed    string `json:"completed"`
+	Blocked      string `json:"blocked"`
+	TomorrowPlan string `json:"tomorrowPlan"`
+	Summary      string `json:"summary"`
 }
 
 type DashboardResponse struct {

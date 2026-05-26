@@ -39,7 +39,7 @@ import {
   theme,
 } from 'antd'
 import type { MenuProps, TableColumnsType } from 'antd'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from './api'
 import type {
@@ -47,12 +47,16 @@ import type {
   CreateBookmarkPayload,
   CreateDocumentPayload,
   CreateTaskPayload,
+  DailyReport,
   DashboardResponse,
   DocumentItem,
   DocumentStatus,
+  SaveDailyReportPayload,
   TaskItem,
   TaskPriority,
   TaskSchedule,
+  TaskStatus,
+  UpdateTaskPayload,
 } from './types'
 
 const { Content, Header, Sider } = Layout
@@ -64,6 +68,7 @@ type ModalKey = 'document' | 'task' | 'bookmark' | null
 const documentStatuses: DocumentStatus[] = ['草稿', '整理中', '待发布']
 const priorities: TaskPriority[] = ['高优先', '中优先', '低优先']
 const schedules: TaskSchedule[] = ['今天', '明天', '本周']
+const taskStatuses: TaskStatus[] = ['unscheduled', 'scheduled', 'done', 'postponed']
 
 const menuItems: MenuProps['items'] = [
   { key: 'overview', icon: <DashboardOutlined />, label: '工作台' },
@@ -103,10 +108,11 @@ function App() {
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [tasks, setTasks] = useState<TaskItem[]>([])
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([])
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null)
   const [loading, setLoading] = useState(false)
   const [messageApi, contextHolder] = message.useMessage()
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true)
     try {
       const [dashboardData, documentData, taskData, bookmarkData] =
@@ -125,11 +131,14 @@ function App() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [messageApi])
 
   useEffect(() => {
-    void loadAll()
-  }, [])
+    const timer = window.setTimeout(() => {
+      void loadAll()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadAll])
 
   async function createDocument(payload: CreateDocumentPayload) {
     await api.createDocument(payload)
@@ -152,9 +161,36 @@ function App() {
     await loadAll()
   }
 
+  async function updateTask(id: number, payload: UpdateTaskPayload) {
+    await api.updateTask(id, payload)
+    messageApi.success('Saved')
+    setEditingTask(null)
+    await loadAll()
+  }
+
+  async function scheduleTask(id: number, payload: { date: string; startTime?: string; endTime?: string }) {
+    await api.scheduleTask(id, payload)
+    messageApi.success('Saved')
+    await loadAll()
+  }
+
   async function toggleTask(id: number) {
     await api.toggleTask(id)
     await loadAll()
+  }
+
+  async function loadReport(date: string) {
+    return api.report(date)
+  }
+
+  async function suggestReport(date: string) {
+    return api.suggestReport(date)
+  }
+
+  async function saveReport(payload: SaveDailyReportPayload) {
+    const report = await api.saveReport(payload)
+    messageApi.success('Report saved')
+    return report
   }
 
   async function deleteDocument(id: number) {
@@ -278,8 +314,13 @@ function App() {
                   loading={loading}
                   tasks={tasks}
                   onCreate={() => setModal('task')}
+                  onEdit={setEditingTask}
+                  onSchedule={scheduleTask}
                   onToggle={toggleTask}
                   onDelete={deleteTask}
+                  onLoadReport={loadReport}
+                  onSuggestReport={suggestReport}
+                  onSaveReport={saveReport}
                 />
               )}
               {page === 'bookmarks' && (
@@ -301,10 +342,18 @@ function App() {
           onCancel={() => setModal(null)}
           onSubmit={createDocument}
         />
-        <NewTaskModal
+        <TaskModal
+          mode="create"
           open={modal === 'task'}
           onCancel={() => setModal(null)}
           onSubmit={createTask}
+        />
+        <TaskModal
+          mode="edit"
+          open={Boolean(editingTask)}
+          task={editingTask}
+          onCancel={() => setEditingTask(null)}
+          onSubmit={(payload) => editingTask ? updateTask(editingTask.id, payload) : Promise.resolve()}
         />
         <NewBookmarkModal
           open={modal === 'bookmark'}
@@ -546,118 +595,248 @@ function TasksAdminPage({
   tasks,
   loading,
   onCreate,
+  onEdit,
+  onSchedule,
   onToggle,
   onDelete,
+  onLoadReport,
+  onSuggestReport,
+  onSaveReport,
 }: {
   tasks: TaskItem[]
   loading: boolean
   onCreate: () => void
+  onEdit: (task: TaskItem) => void
+  onSchedule: (id: number, payload: { date: string; startTime?: string; endTime?: string }) => Promise<void>
+  onToggle: (id: number) => Promise<void>
+  onDelete: (id: number) => Promise<void>
+  onLoadReport: (date: string) => Promise<DailyReport>
+  onSuggestReport: (date: string) => Promise<DailyReport>
+  onSaveReport: (payload: SaveDailyReportPayload) => Promise<DailyReport>
+}) {
+  const [selectedDate, setSelectedDate] = useState(formatDate(new Date()))
+  const [report, setReport] = useState<DailyReport>(() => emptyReport(formatDate(new Date())))
+  const [reportLoading, setReportLoading] = useState(false)
+
+  const tasksByDate = useMemo(() => {
+    return tasks.reduce<Record<string, TaskItem[]>>((acc, task) => {
+      if (task.date) {
+        acc[task.date] = [...(acc[task.date] ?? []), task]
+      }
+      return acc
+    }, {})
+  }, [tasks])
+
+  const selectedTasks = useMemo(() => {
+    return tasks
+      .filter((task) => task.date === selectedDate && task.status !== 'unscheduled')
+      .sort(compareTasksByTime)
+  }, [selectedDate, tasks])
+
+  const unscheduledTasks = useMemo(
+    () => tasks.filter((task) => task.status === 'unscheduled' || !task.date),
+    [tasks],
+  )
+  const postponedTasks = useMemo(
+    () => tasks.filter((task) => task.status === 'postponed'),
+    [tasks],
+  )
+  const completedToday = selectedTasks.filter((task) => task.done)
+
+  useEffect(() => {
+    let active = true
+    onLoadReport(selectedDate)
+      .then((data) => {
+        if (active) {
+          setReport(data.id ? data : emptyReport(selectedDate))
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setReportLoading(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [onLoadReport, selectedDate])
+
+  async function generateReport() {
+    setReportLoading(true)
+    try {
+      setReport(await onSuggestReport(selectedDate))
+    } finally {
+      setReportLoading(false)
+    }
+  }
+
+  async function saveReport() {
+    setReport(await onSaveReport(report))
+  }
+
+  function updateReportField(field: keyof SaveDailyReportPayload, value: string) {
+    setReport((current) => ({ ...current, [field]: value }))
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-4 gap-4">
+        <TaskMetricCard title="Today tasks" value={selectedTasks.filter((task) => !task.done).length} hint="Open items" />
+        <TaskMetricCard title="Time blocks" value={selectedTasks.length} hint="Scheduled items" />
+        <TaskMetricCard title="Completed" value={completedToday.length} hint="For daily report" />
+        <TaskMetricCard title="Unscheduled" value={unscheduledTasks.length} hint="Move into calendar" />
+      </div>
+
+      <div className="grid grid-cols-[360px_1fr_360px] gap-4">
+        <Card
+          title="Calendar"
+          extra={<Button type="link" onClick={() => setSelectedDate(formatDate(new Date()))}>Today</Button>}
+          loading={loading}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <Text strong>{monthLabel(selectedDate)}</Text>
+            <Segmented options={['?', '?', '?']} value="?" />
+          </div>
+          <div className="grid grid-cols-7 gap-2 text-center text-xs text-[#8A9AAF]">
+            {['?', '?', '?', '?', '?', '?', '?'].map((day) => <div key={day}>{day}</div>)}
+          </div>
+          <div className="mt-2 grid grid-cols-7 gap-2">
+            {calendarDays(selectedDate).map((day) => {
+              const date = formatDate(day)
+              const active = date === selectedDate
+              const count = tasksByDate[date]?.length ?? 0
+              return (
+                <button
+                  key={date}
+                  className={`h-16 rounded-2 border text-left px-2 py-1 transition ${active ? 'border-[#245FBE] bg-[#245FBE] text-white' : 'border-[#D8E5F3] bg-white text-[#162031] hover:border-[#245FBE]'}`}
+                  onClick={() => setSelectedDate(date)}
+                >
+                  <div className="text-xs font-600">{day.getDate()}</div>
+                  {count > 0 && <div className={`mt-2 h-1.5 w-6 rounded-full ${active ? 'bg-[#D8EBFF]' : 'bg-[#245FBE]'}`} />}
+                </button>
+              )
+            })}
+          </div>
+        </Card>
+
+        <div className="space-y-4">
+          <Card title="Today time blocks" extra={<Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>New task</Button>} loading={loading}>
+            <div className="space-y-3">
+              {selectedTasks.map((task) => (
+                <TaskTimelineItem
+                  key={task.id}
+                  task={task}
+                  onEdit={onEdit}
+                  onToggle={onToggle}
+                  onDelete={onDelete}
+                />
+              ))}
+              {selectedTasks.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No scheduled tasks for this date" />}
+            </div>
+          </Card>
+
+          <Card title="Task pool" loading={loading}>
+            <div className="grid grid-cols-2 gap-3">
+              {[...unscheduledTasks, ...postponedTasks].map((task) => (
+                <div key={`${task.status}-${task.id}`} className="rounded-2 border border-[#D8E5F3] bg-[#F8FBFF] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Text strong>{task.title}</Text>
+                      <div className="mt-1"><Text type="secondary" className="text-xs">{task.description}</Text></div>
+                    </div>
+                    {priorityTag(task.priority)}
+                  </div>
+                  <Space className="mt-3" size={6} wrap>
+                    <Button size="small" onClick={() => onSchedule(task.id, { date: selectedDate, startTime: '09:30', endTime: '10:30' })} >Save report</Button>
+                    <Button size="small" onClick={() => onSchedule(task.id, { date: selectedDate, startTime: '14:00', endTime: '15:30' })} >Save report</Button>
+                    <Button size="small" type="text" onClick={() => onEdit(task)}>Edit</Button>
+                  </Space>
+                </div>
+              ))}
+              {unscheduledTasks.length + postponedTasks.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks waiting for schedule" />}
+            </div>
+          </Card>
+        </div>
+
+        <Card
+          title="Calendar"
+          loading={reportLoading}
+          extra={<Button type="link" onClick={() => void generateReport()} >Save report</Button>}
+        >
+          <div className="space-y-3">
+            <Input.TextArea
+              value={report.completed}
+              onChange={(event) => updateReportField('completed', event.target.value)}
+              rows={4}
+              placeholder="Tomorrow plan"
+            />
+            <Input.TextArea
+              value={report.blocked}
+              onChange={(event) => updateReportField('blocked', event.target.value)}
+              rows={3}
+              placeholder="Blocked / postponed"
+            />
+            <Input.TextArea
+              value={report.tomorrowPlan}
+              onChange={(event) => updateReportField('tomorrowPlan', event.target.value)}
+              rows={3}
+              placeholder="Tomorrow plan"
+            />
+            <Input.TextArea
+              value={report.summary}
+              onChange={(event) => updateReportField('summary', event.target.value)}
+              rows={2}
+              placeholder="Summary"
+            />
+            <Button type="primary" block onClick={() => void saveReport()} >Save report</Button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function TaskMetricCard({ title, value, hint }: { title: string; value: number; hint: string }) {
+  return (
+    <Card>
+      <Statistic title={title} value={value} />
+      <Text type="secondary" className="text-xs">{hint}</Text>
+    </Card>
+  )
+}
+
+function TaskTimelineItem({
+  task,
+  onEdit,
+  onToggle,
+  onDelete,
+}: {
+  task: TaskItem
+  onEdit: (task: TaskItem) => void
   onToggle: (id: number) => Promise<void>
   onDelete: (id: number) => Promise<void>
 }) {
-  const [schedule, setSchedule] = useState<string>('全部')
-  const [priority, setPriority] = useState<string>('全部')
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
-
-  const data = useMemo(() => {
-    return tasks.filter((task) => {
-      const scheduleMatched = schedule === '全部' || task.schedule === schedule
-      const priorityMatched = priority === '全部' || task.priority === priority
-      return scheduleMatched && priorityMatched
-    })
-  }, [priority, schedule, tasks])
-
-  const columns: TableColumnsType<TaskItem> = [
-    {
-      title: '任务名称',
-      dataIndex: 'title',
-      render: (title, record) => (
-        <div>
-          <Text strong delete={record.done}>{title}</Text>
-          <div>
-            <Text type="secondary" className="text-xs">
-              {record.description}
-            </Text>
-          </div>
-        </div>
-      ),
-    },
-    { title: '优先级', dataIndex: 'priority', width: 110, render: priorityTag },
-    { title: '安排到', dataIndex: 'schedule', width: 100 },
-    { title: '时间块', dataIndex: 'timeBlock', width: 140 },
-    {
-      title: '提醒',
-      dataIndex: 'reminder',
-      width: 90,
-      render: (reminder: boolean) => reminder ? <Tag color="blue">已开启</Tag> : <Tag>关闭</Tag>,
-    },
-    {
-      title: '状态',
-      dataIndex: 'done',
-      width: 110,
-      render: (done: boolean) =>
-        done ? <Badge status="success" text="已完成" /> : <Badge status="processing" text="进行中" />,
-    },
-    {
-      title: '操作',
-      width: 220,
-      render: (_, record) => (
-        <Space size={4}>
-          <Button
-            className={`table-action ${record.done ? 'table-action-warning' : 'table-action-success'}`}
-            type="text"
-            size="small"
-            onClick={() => void onToggle(record.id)}
-          >
-            {record.done ? '恢复' : '完成'}
-          </Button>
-          <Button className="table-action table-action-primary" type="text" size="small" icon={<EditOutlined />}>编辑</Button>
-          <ConfirmDeleteButton
-            title="确定删除这个任务吗？"
-            onConfirm={() => onDelete(record.id)}
-          />
-        </Space>
-      ),
-    },
-  ]
-
   return (
-    <Card>
-      <AdminToolbar
-        left={
-          <>
-            <Select
-              value={schedule}
-              onChange={setSchedule}
-              className="w-32"
-              options={['全部', ...schedules].map((value) => ({ value }))}
-            />
-            <Select
-              value={priority}
-              onChange={setPriority}
-              className="w-36"
-              options={['全部', ...priorities].map((value) => ({ value }))}
-            />
-          </>
-        }
-        right={
-          <>
-            <Button disabled={!selectedRowKeys.length}>批量完成</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>
-              新增任务
-            </Button>
-          </>
-        }
-      />
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={data}
-        columns={columns}
-        rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
-        pagination={{ pageSize: 8, showSizeChanger: false }}
-      />
-    </Card>
+    <div className="flex items-start gap-4 rounded-2 border border-[#D8E5F3] bg-white p-3">
+      <div className="w-24 shrink-0 font-mono text-sm text-[#162031]">
+        {task.startTime && task.endTime ? `${task.startTime} - ${task.endTime}` : task.timeBlock}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <Text strong delete={task.done}>{task.title}</Text>
+          {priorityTag(task.priority)}
+          {taskStatusTag(task.status)}
+        </div>
+        <Text type="secondary" className="text-xs">{task.description}</Text>
+      </div>
+      <Space size={4}>
+        <Button className={`table-action ${task.done ? 'table-action-warning' : 'table-action-success'}`} type="text" size="small" onClick={() => void onToggle(task.id)}>
+          {task.done ? 'Restore' : 'Done'}
+        </Button>
+        <Button className="table-action table-action-primary" type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(task)}>Edit</Button>
+        <ConfirmDeleteButton title="Delete this task?" onConfirm={() => onDelete(task.id)} />
+      </Space>
+    </div>
   )
 }
 
@@ -853,6 +1032,78 @@ function ConfirmDeleteButton({
   )
 }
 
+function taskStatusTag(status: TaskStatus) {
+  const colorMap: Record<TaskStatus, string> = {
+    unscheduled: 'default',
+    scheduled: 'blue',
+    done: 'green',
+    postponed: 'orange',
+  }
+  return <Tag color={colorMap[status]}>{taskStatusLabel(status)}</Tag>
+}
+
+function taskStatusLabel(status: TaskStatus) {
+  const labelMap: Record<TaskStatus, string> = {
+    unscheduled: 'Unscheduled',
+    scheduled: 'Scheduled',
+    done: 'Done',
+    postponed: 'Postponed',
+  }
+  return labelMap[status]
+}
+
+function normalizeTaskPayload(values: CreateTaskPayload): CreateTaskPayload {
+  const startTime = values.startTime?.trim() ?? ''
+  const endTime = values.endTime?.trim() ?? ''
+  return {
+    ...values,
+    timeBlock: values.timeBlock?.trim() || (startTime && endTime ? `${startTime} - ${endTime}`  : 'Unscheduled'),
+    status: values.status ?? (values.date ? 'scheduled' : 'unscheduled'),
+  }
+}
+
+function formatDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function monthLabel(date: string) {
+  const current = new Date(`${date}T00:00:00`)
+  return `${current.getFullYear()} ? ${current.getMonth() + 1} ?`
+}
+
+function calendarDays(date: string) {
+  const current = new Date(`${date}T00:00:00`)
+  const first = new Date(current.getFullYear(), current.getMonth(), 1)
+  const startOffset = (first.getDay() + 6) % 7
+  const start = new Date(first)
+  start.setDate(first.getDate() - startOffset)
+  return Array.from({ length: 35 }, (_, index) => {
+    const day = new Date(start)
+    day.setDate(start.getDate() + index)
+    return day
+  })
+}
+
+function compareTasksByTime(a: TaskItem, b: TaskItem) {
+  return (a.startTime || '99:99').localeCompare(b.startTime || '99:99')
+}
+
+function emptyReport(date: string): DailyReport {
+  return {
+    id: 0,
+    date,
+    completed: '',
+    blocked: '',
+    tomorrowPlan: '',
+    summary: '',
+    updated: '',
+  }
+}
+
+
 function documentStatusTag(status: DocumentStatus) {
   const colorMap: Record<DocumentStatus, string> = {
     草稿: 'default',
@@ -934,50 +1185,103 @@ function NewDocumentModal({
   )
 }
 
-function NewTaskModal({
+function TaskModal({
+  mode,
   open,
+  task,
   onCancel,
   onSubmit,
 }: {
+  mode: 'create' | 'edit'
   open: boolean
+  task?: TaskItem | null
   onCancel: () => void
   onSubmit: (payload: CreateTaskPayload) => Promise<void>
 }) {
   const [form] = Form.useForm<CreateTaskPayload>()
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    if (task) {
+      form.setFieldsValue({
+        title: task.title,
+        description: task.description,
+        priority: task.priority,
+        schedule: task.schedule,
+        timeBlock: task.timeBlock,
+        date: task.date,
+        startTime: task.startTime,
+        endTime: task.endTime,
+        status: task.status,
+        reminder: task.reminder,
+      })
+    } else {
+      form.setFieldsValue({
+        priority: '高优先',
+        schedule: '今天',
+        date: formatDate(new Date()),
+        startTime: '14:00',
+        endTime: '15:30',
+        status: 'scheduled',
+        reminder: true,
+      })
+    }
+  }, [form, open, task])
+
   return (
     <Modal
-      title="新增任务"
+      title={mode === 'create' ? 'Create task' : 'Edit task'}
       open={open}
       onCancel={onCancel}
-      okText="加入日程"
-      cancelText="取消"
+      okText={mode === 'create' ? 'Create' : 'Save'}
+      cancelText="Cancel"
       onOk={() => form.submit()}
       destroyOnHidden
+      width={720}
     >
-      <Paragraph type="secondary">新增任务会进入任务日程表，可在表格里筛选、完成或编辑。</Paragraph>
+      <Paragraph type="secondary">Tasks can stay in the pool or be scheduled to a date and time block.</Paragraph>
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ priority: '高优先', schedule: '今天', timeBlock: '14:00 - 15:30', reminder: true }}
-        onFinish={(values) => void onSubmit(values)}
+        onFinish={(values) => void onSubmit(normalizeTaskPayload(values))}
       >
-        <Form.Item name="title" label="任务名称" rules={[{ required: true, message: '请输入任务名称' }]}>
-          <Input placeholder="例如：评审个人管理台弹窗设计" />
+        <Form.Item name="title" label="Task name" rules={[{ required: true, message: 'Please enter a task name' }]}>
+          <Input placeholder="Leave blank to use start/end time" />
         </Form.Item>
-        <Form.Item name="description" label="说明">
-          <Input.TextArea placeholder="写下完成标准，而不是只写一个模糊标题。" />
+        <Form.Item name="description" label="Date">
+          <Input.TextArea placeholder="Write the completion criteria." />
         </Form.Item>
-        <Form.Item name="priority" label="优先级">
-          <Segmented options={priorities} />
-        </Form.Item>
-        <Form.Item name="schedule" label="安排到">
-          <Segmented options={schedules} />
-        </Form.Item>
-        <Form.Item name="timeBlock" label="时间块">
-          <Input placeholder="14:00 - 15:30" />
-        </Form.Item>
+        <div className="grid grid-cols-2 gap-4">
+          <Form.Item name="priority" label="Time block">
+            <Segmented options={priorities} />
+          </Form.Item>
+          <Form.Item name="schedule" label="Time block">
+            <Segmented options={schedules} />
+          </Form.Item>
+        </div>
+        <div className="grid grid-cols-3 gap-4">
+          <Form.Item name="date" label="Date">
+            <Input placeholder="2026-05-26" />
+          </Form.Item>
+          <Form.Item name="startTime" label="End time">
+            <Input placeholder="14:00" />
+          </Form.Item>
+          <Form.Item name="endTime" label="End time">
+            <Input placeholder="15:30" />
+          </Form.Item>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Form.Item name="status" label="Status">
+            <Select options={taskStatuses.map((value) => ({ value, label: taskStatusLabel(value) }))} />
+          </Form.Item>
+          <Form.Item name="timeBlock" label="Time block">
+            <Input placeholder="Leave blank to use start/end time" />
+          </Form.Item>
+        </div>
         <Form.Item name="reminder" valuePropName="checked">
-          <Checkbox>提前 10 分钟提醒</Checkbox>
+          <Checkbox>Remind 10 minutes before</Checkbox>
         </Form.Item>
       </Form>
     </Modal>

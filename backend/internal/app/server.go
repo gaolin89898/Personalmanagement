@@ -34,8 +34,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/documents/{id}", s.deleteDocument)
 	s.mux.HandleFunc("GET /api/tasks", s.listTasks)
 	s.mux.HandleFunc("POST /api/tasks", s.createTask)
+	s.mux.HandleFunc("PATCH /api/tasks/{id}", s.updateTask)
+	s.mux.HandleFunc("PATCH /api/tasks/{id}/schedule", s.scheduleTask)
 	s.mux.HandleFunc("PATCH /api/tasks/{id}/toggle", s.toggleTask)
 	s.mux.HandleFunc("DELETE /api/tasks/{id}", s.deleteTask)
+	s.mux.HandleFunc("GET /api/reports", s.getReport)
+	s.mux.HandleFunc("POST /api/reports", s.saveReport)
+	s.mux.HandleFunc("GET /api/reports/suggest", s.suggestReport)
 	s.mux.HandleFunc("GET /api/bookmarks", s.listBookmarks)
 	s.mux.HandleFunc("POST /api/bookmarks", s.createBookmark)
 	s.mux.HandleFunc("PATCH /api/bookmarks/{id}/visit", s.visitBookmark)
@@ -80,7 +85,12 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.store.Tasks(r.URL.Query().Get("schedule")))
+	query := r.URL.Query()
+	writeJSON(w, http.StatusOK, s.store.Tasks(
+		query.Get("schedule"),
+		query.Get("date"),
+		query.Get("status"),
+	))
 }
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +104,46 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, s.store.CreateTask(req))
+}
+
+func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	var req UpdateTaskRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求内容不是合法 JSON")
+		return
+	}
+	if strings.TrimSpace(req.Title) == "" {
+		writeError(w, http.StatusBadRequest, "任务名称不能为空")
+		return
+	}
+	task, ok := s.store.UpdateTask(id, req)
+	if !ok {
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
+}
+
+func (s *Server) scheduleTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	var req ScheduleTaskRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求内容不是合法 JSON")
+		return
+	}
+	task, ok := s.store.ScheduleTask(id, req)
+	if !ok {
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, task)
 }
 
 func (s *Server) toggleTask(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +169,23 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.DailyReport(r.URL.Query().Get("date")))
+}
+
+func (s *Server) saveReport(w http.ResponseWriter, r *http.Request) {
+	var req SaveDailyReportRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求内容不是合法 JSON")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.SaveDailyReport(req))
+}
+
+func (s *Server) suggestReport(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.SuggestedReport(r.URL.Query().Get("date")))
 }
 
 func (s *Server) listBookmarks(w http.ResponseWriter, r *http.Request) {
